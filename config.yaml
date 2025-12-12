@@ -1,9 +1,9 @@
 # config.yaml
 project_name: hfs-detector-multiimage
-run_name: resnet18_6branches_attention_kfold5
+run_name: resnet18_6branches_attention
 
 seed: 42
-device: 1        # <-- examples: cpu | cuda | cuda:1 | 0 | 1 | "1"
+device: 0        # <-- examples: cpu | cuda | cuda:1 | 0 | 1 | "1"
 patient_vis: false
 
 data:
@@ -25,7 +25,7 @@ data:
     - gaze_right.jpg
     #- tongue_out.jpg
 
-  k_fold: true        # turn k-fold ON/OFF
+  k_fold: false        # turn k-fold ON/OFF
   k: 5                # number of folds
   fold_index: null    # null = run all folds, or set 0..k-1 to run one fold only
   
@@ -62,5 +62,5 @@ wandb:
   enabled: true
   entity: null
   project: hfs-detector
-  tags: ["multiimage", "7-branches", "patient-level"]
-  notes: "7 separate backbones, attention fusion"
+  tags: ["multiimage", "6-branches", "patient-level"]
+  notes: "6 separate backbones, attention fusion"

@@ -24,6 +24,9 @@ def set_seed(seed: int):
     torch.backends.cudnn.deterministic = True
     torch.backends.cudnn.benchmark = False
 
+def move_batch_to_device(imgs_dict: Dict[str, torch.Tensor], device):
+    return {k: v.to(device, non_blocking=True) for k, v in imgs_dict.items()}
+
 
 def add_loss_logs(log: Dict[str, float], prefix: str, meters: Dict[str, float]) -> None:
     for k, v in meters.items():
@@ -44,7 +47,7 @@ def run_eval_with_losses(cfg: Dict, model, loss_fn, loader, device):
     use_amp = bool(cfg["train"].get("amp", True)) and (device.type == "cuda")
 
     for imgs, labels, _patient_id in loader:
-        imgs = imgs.to(device, non_blocking=True)
+        imgs = move_batch_to_device(imgs, device)
         labels = labels.to(device, non_blocking=True)
         batch = {"labels": labels}
 
@@ -92,7 +95,7 @@ def train_one_epoch(cfg: Dict, model, loss_fn, loader, optimizer, scaler, device
     grad_clip = float(cfg["train"].get("grad_clip_norm", 0.0))
 
     for imgs, labels, _patient_id in loader:
-        imgs = imgs.to(device, non_blocking=True)
+        imgs = move_batch_to_device(imgs, device)
         labels = labels.to(device, non_blocking=True)
         batch = {"labels": labels}
 

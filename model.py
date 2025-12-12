@@ -6,6 +6,8 @@ from typing import Dict, Tuple
 import torch
 import torch.nn as nn
 from torchvision import models
+from pathlib import Path
+
 
 
 def build_backbone(name: str, pretrained: bool = True):
@@ -57,8 +59,8 @@ class AttentionFusion(nn.Module):
 
 class MultiImageClassifier(nn.Module):
     """
-    7 separate backbones (one per view).
-    imgs: [B, V(=7), 3, H, W]
+    Dict-based input:
+      imgs_dict: Dict[str, Tensor[B,3,H,W]]  keys like "neutral","smile",...
     """
     def __init__(self, cfg: Dict, num_classes: int):
         super().__init__()
@@ -69,17 +71,18 @@ class MultiImageClassifier(nn.Module):
         pretrained = bool(mcfg.get("pretrained", True))
         dropout = float(mcfg.get("dropout", 0.5))
 
-        # Build 7 *independent* backbones
-        self.num_views = len(cfg["data"]["image_order"])
-        backbones = []
+        self.view_keys = [Path(p).stem for p in cfg["data"]["image_order"]]
+        self.num_views = len(self.view_keys)
+
+        # Build independent backbones in a ModuleDict (keyed by view name)
+        self.backbones = nn.ModuleDict()
         feat_dim = None
-        for _ in range(self.num_views):
+        for k in self.view_keys:
             bb, d = build_backbone(backbone_name, pretrained=pretrained)
-            backbones.append(bb)
+            self.backbones[k] = bb
             feat_dim = d if feat_dim is None else feat_dim
             if d != feat_dim:
                 raise RuntimeError("Backbone feature dims mismatch (unexpected).")
-        self.backbones = nn.ModuleList(backbones)
         self.feat_dim = feat_dim
 
         if self.fusion_type == "mean":
@@ -107,26 +110,31 @@ class MultiImageClassifier(nn.Module):
             nn.Linear(fused_dim, num_classes),
         )
 
-    def forward(self, imgs: torch.Tensor) -> Dict[str, torch.Tensor]:
-        # imgs: [B,V,3,H,W]
-        B, V, C, H, W = imgs.shape
-        if V != self.num_views:
-            raise ValueError(f"Expected V={self.num_views} views, got V={V}")
+    def forward(self, imgs_dict: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+        """
+        imgs_dict: {key: [B,3,H,W]}
+        """
+        # ensure keys exist
+        missing = [k for k in self.view_keys if k not in imgs_dict]
+        if missing:
+            raise KeyError(f"Missing views in input dict: {missing}")
 
         feats = []
-        for v in range(self.num_views):
-            x = imgs[:, v]                    # [B,3,H,W]
-            f = self.backbones[v](x)          # [B,D]
+        B = None
+        for k in self.view_keys:
+            x = imgs_dict[k]                 # [B,3,H,W]
+            if B is None:
+                B = x.shape[0]
+            f = self.backbones[k](x)         # [B,D]
             feats.append(f)
-        feats = torch.stack(feats, dim=1)     # [B,V,D]
+
+        feats = torch.stack(feats, dim=1)    # [B,V,D]
 
         view_weights = None
         if self.fusion_type == "mean":
             fused = feats.mean(dim=1)
-
         elif self.fusion_type == "concat_mlp":
             fused = self.fuser(feats.reshape(B, -1))
-
         elif self.fusion_type == "attention":
             fused, view_weights = self.fuser(feats)
 
@@ -136,3 +144,4 @@ class MultiImageClassifier(nn.Module):
         if view_weights is not None:
             out["view_weights"] = view_weights
         return out
+

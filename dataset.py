@@ -174,8 +174,8 @@ def split_patients(
 class MultiImagePatientDataset(Dataset):
     """
     Returns:
-      imgs: torch.FloatTensor [V, 3, H, W]  (V=7 views)
-      label: int
+      imgs_dict: Dict[str, torch.FloatTensor]  each is [3,H,W]
+      label: torch.LongTensor scalar
       patient_id: str
     """
     def __init__(
@@ -188,9 +188,11 @@ class MultiImagePatientDataset(Dataset):
     ):
         self.samples = samples
         self.image_order = image_order
+        self.view_keys = [Path(p).stem for p in image_order]  # ["neutral","smile",...]
         self.transform = build_transforms(img_size, split)
         self.split = split
         self.allow_missing = allow_missing
+        self.img_size = img_size
 
     def __len__(self) -> int:
         return len(self.samples)
@@ -198,8 +200,7 @@ class MultiImagePatientDataset(Dataset):
     def _load_image(self, path: Path) -> torch.Tensor:
         if not path.exists():
             if self.allow_missing:
-                # black image placeholder
-                img = Image.new("RGB", (224, 224), (0, 0, 0))
+                img = Image.new("RGB", (self.img_size, self.img_size), (0, 0, 0))
                 return self.transform(img)
             raise FileNotFoundError(f"Missing expected image: {path}")
 
@@ -208,7 +209,10 @@ class MultiImagePatientDataset(Dataset):
 
     def __getitem__(self, idx: int):
         s = self.samples[idx]
-        imgs = [self._load_image(p) for p in s.paths]  # list of [3,H,W]
-        imgs = torch.stack(imgs, dim=0)                # [V,3,H,W]
+
+        imgs_dict: Dict[str, torch.Tensor] = {}
+        for key, p in zip(self.view_keys, s.paths):
+            imgs_dict[key] = self._load_image(p)  # [3,H,W]
+
         label = torch.tensor(s.label, dtype=torch.long)
-        return imgs, label, s.patient_id
+        return imgs_dict, label, s.patient_id

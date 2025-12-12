@@ -77,64 +77,58 @@ def save_tripanel(rgb: np.ndarray, act01: np.ndarray, out_path: Path):
 # ---------------- core function ----------------
 
 @torch.no_grad()
+@torch.no_grad()
 def run_patient_vis(cfg: Dict, device: torch.device, run_dir: Path, model, test_loader):
-    """
-    Visualize per-branch features for test patients.
-    Safe to call from train.py OR via CLI.
-    """
     if not cfg.get("patient_vis", False):
         print("patient_vis disabled — skipping.")
         return
 
     print("Running patient feature visualization...")
 
-    image_order = cfg["data"]["image_order"]
+    view_keys = [Path(p).stem for p in cfg["data"]["image_order"]]
     img_size = int(cfg["data"]["img_size"])
     out_root = Path(run_dir) / "patient_vis"
 
     model.eval()
 
-    for imgs, labels, patient_ids in test_loader:
-        imgs = imgs.to(device)  # [B,V,3,H,W]
-        B, V, _, H, W = imgs.shape
+    mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 3, 1, 1)
+    std  = torch.tensor([0.229, 0.224, 0.225], device=device).view(1, 3, 1, 1)
 
-        # de-normalize for visualization
-        mean = torch.tensor([0.485, 0.456, 0.406], device=device).view(1, 1, 3, 1, 1)
-        std = torch.tensor([0.229, 0.224, 0.225], device=device).view(1, 1, 3, 1, 1)
-        rgb = (imgs * std + mean).clamp(0, 1)
-        rgb_np = (rgb.permute(0, 1, 3, 4, 2).cpu().numpy() * 255).astype(np.uint8)
+    for imgs_dict, labels, patient_ids in test_loader:
+        # imgs_dict: {k: [B,3,H,W]}
+        imgs_dict = {k: v.to(device) for k, v in imgs_dict.items()}
+        B = next(iter(imgs_dict.values())).shape[0]
 
         for b in range(B):
             pid = patient_ids[b]
             cls_name, patient_id = pid.split("/")
 
-            for view_idx in range(V):
+            for k in view_keys:
+                # per-sample input dict with batch size 1
+                one = {kk: vv[b:b+1] for kk, vv in imgs_dict.items()}
+
+                # de-normalize original RGB for this view
+                rgb = (one[k] * std + mean).clamp(0, 1)  # [1,3,H,W]
+                rgb_np = (rgb.squeeze(0).permute(1, 2, 0).detach().cpu().numpy() * 255).astype(np.uint8)
+
                 feats = {}
 
                 def hook_fn(_m, _i, o):
                     feats["layer4"] = o
 
-                handle = model.backbones[view_idx].layer4.register_forward_hook(hook_fn)
-                _ = model(imgs[b:b+1])
+                handle = model.backbones[k].layer4.register_forward_hook(hook_fn)
+                _ = model(one)
                 handle.remove()
 
                 if "layer4" not in feats:
                     continue
 
                 act01 = make_activation_map(feats["layer4"], img_size, img_size)
-                view_name = Path(image_order[view_idx]).stem
 
-                out_path = (
-                    out_root /
-                    cls_name /
-                    patient_id /
-                    f"{view_name}_features.png"
-                )
-
-                save_tripanel(rgb_np[b, view_idx], act01, out_path)
+                out_path = out_root / cls_name / patient_id / f"{k}_features.png"
+                save_tripanel(rgb_np, act01, out_path)
 
     print("Patient visualization finished.")
-
 
 # ---------------- CLI entry ----------------
 
