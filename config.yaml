@@ -1,0 +1,66 @@
+# config.yaml
+project_name: hfs-detector-multiimage
+run_name: resnet18_6branches_attention_kfold5
+
+seed: 42
+device: 1        # <-- examples: cpu | cuda | cuda:1 | 0 | 1 | "1"
+patient_vis: false
+
+data:
+  root: /fm/Projects/hfs-detector/data/patient-dataset-224
+  split_file: data/split.txt
+  classes: ["Healthy", "MG", "HFS"]
+
+  split:
+    train: 0.70
+    val: 0.1
+    test: 0.2
+
+  image_order:
+    - neutral.jpg
+    - smile.jpg
+    - eye_squeeze.jpg
+    - gaze_up.jpg
+    - gaze_left.jpg
+    - gaze_right.jpg
+    #- tongue_out.jpg
+
+  k_fold: true        # turn k-fold ON/OFF
+  k: 5                # number of folds
+  fold_index: null    # null = run all folds, or set 0..k-1 to run one fold only
+  
+  img_size: 224
+  num_workers: 4
+
+train:
+  batch_size: 8
+  epochs: 30
+  lr: 1.0e-4
+  weight_decay: 1.0e-4
+  amp: true
+  grad_clip_norm: 1.0
+  save_dir: checkpoints
+  save_best_metric: val_acc
+
+model:
+  backbone: resnet18
+  pretrained: true
+  dropout: 0.5
+  fusion: attention
+  attention:
+    num_heads: 4
+
+loss:
+  loss_weights:
+    ce: 1.0
+    label_smoothing_ce: 0.0
+    focal: 0.0
+  label_smoothing: 0.05
+  focal_gamma: 2.0
+
+wandb:
+  enabled: true
+  entity: null
+  project: hfs-detector
+  tags: ["multiimage", "7-branches", "patient-level"]
+  notes: "7 separate backbones, attention fusion"

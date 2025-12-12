@@ -13,6 +13,27 @@ import torch
 from torch.utils.data import Dataset
 from torchvision import transforms
 
+from sklearn.model_selection import StratifiedKFold
+
+def stratified_kfold_patients(samples, k: int, seed: int):
+    """
+    Patient-level stratified K-fold.
+    Returns: list of (train_samples, test_samples) tuples.
+    """
+    patient_ids = [s.patient_id for s in samples]
+    labels = [s.label for s in samples]
+
+    skf = StratifiedKFold(n_splits=k, shuffle=True, random_state=seed)
+
+    folds = []
+    for train_idx, test_idx in skf.split(patient_ids, labels):
+        train_s = [samples[i] for i in train_idx]
+        test_s = [samples[i] for i in test_idx]
+        folds.append((train_s, test_s))
+
+    return folds
+
+
 def stratified_split_patients(
     samples: List[PatientSample],
     seed: int,
